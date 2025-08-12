@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("GapInMyResume.API.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1a2e7078659c6a06f8ce9a8fef0724a24e1b154d")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+da4a5b42c708330767920cc822fe6037d3e06752")]
 [assembly: System.Reflection.AssemblyProductAttribute("GapInMyResume.API.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("GapInMyResume.API.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

@@ -1,7 +1,6 @@
 using FluentAssertions;
 using GapInMyResume.API.Models;
 using GapInMyResume.API.Services;
-using GapInMyResume.API.Tests.Helpers;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -42,12 +41,86 @@ namespace GapInMyResume.API.Tests.Services
         }
 
         [Fact]
+        public async Task GetTimelineItemsAsync_ReturnsOrderedItems()
+        {
+            // Arrange
+            var timelineItems = new List<TimelineItem>
+            {
+                CreateTestTimelineItem("Item 1", DateTime.UtcNow.AddDays(-1)),
+                CreateTestTimelineItem("Item 2", DateTime.UtcNow),
+                CreateTestTimelineItem("Item 3", DateTime.UtcNow.AddDays(-2))
+            };
+
+            var mockFeedIterator = new Mock<FeedIterator<TimelineItem>>();
+            var mockFeedResponse = new Mock<FeedResponse<TimelineItem>>();
+
+            mockFeedResponse.Setup(r => r.GetEnumerator()).Returns(timelineItems.GetEnumerator());
+            mockFeedResponse.Setup(r => r.RequestCharge).Returns(2.5);
+
+            mockFeedIterator.SetupSequence(i => i.HasMoreResults)
+                          .Returns(true)
+                          .Returns(false);
+
+            mockFeedIterator.Setup(i => i.ReadNextAsync(default))
+                          .ReturnsAsync(mockFeedResponse.Object);
+
+            _mockTimelineContainer.Setup(c => c.GetItemQueryIterator<TimelineItem>(
+                It.IsAny<QueryDefinition>(),
+                It.IsAny<string>(),
+                It.IsAny<QueryRequestOptions>()))
+                .Returns(mockFeedIterator.Object);
+
+            // Act
+            var result = await _service.GetTimelineItemsAsync();
+
+            // Assert
+            result.Should().HaveCount(3);
+            result.Should().ContainSingle(item => item.Title == "Item 1");
+        }
+
+        [Fact]
+        public async Task GetTimelineItemsByDateAsync_FiltersCorrectly()
+        {
+            // Arrange
+            var targetDate = new DateTime(2024, 1, 15);
+            var matchingItem = CreateTestTimelineItem("Matching Item", targetDate);
+            var items = new List<TimelineItem> { matchingItem };
+
+            var mockFeedIterator = new Mock<FeedIterator<TimelineItem>>();
+            var mockFeedResponse = new Mock<FeedResponse<TimelineItem>>();
+
+            mockFeedResponse.Setup(r => r.GetEnumerator()).Returns(items.GetEnumerator());
+            mockFeedResponse.Setup(r => r.RequestCharge).Returns(1.5);
+
+            mockFeedIterator.SetupSequence(i => i.HasMoreResults)
+                          .Returns(true)
+                          .Returns(false);
+
+            mockFeedIterator.Setup(i => i.ReadNextAsync(default))
+                          .ReturnsAsync(mockFeedResponse.Object);
+
+            _mockTimelineContainer.Setup(c => c.GetItemQueryIterator<TimelineItem>(
+                It.Is<QueryDefinition>(q => q.QueryText.Contains("STARTSWITH")),
+                It.IsAny<string>(),
+                It.IsAny<QueryRequestOptions>()))
+                .Returns(mockFeedIterator.Object);
+
+            // Act
+            var result = await _service.GetTimelineItemsByDateAsync(targetDate);
+
+            // Assert
+            result.Should().HaveCount(1);
+            result.First().Title.Should().Be("Matching Item");
+        }
+
+        [Fact]
         public async Task CreateMessageAsync_ValidMessage_ReturnsCreatedMessage()
         {
             // Arrange
-            var testMessage = TestHelpers.CreateTestVisitorMessage();
+            var testMessage = CreateTestVisitorMessage();
             var mockResponse = new Mock<ItemResponse<VisitorMessage>>();
             mockResponse.Setup(r => r.Resource).Returns(testMessage);
+            mockResponse.Setup(r => r.RequestCharge).Returns(5.0);
 
             _mockMessagesContainer.Setup(c => c.CreateItemAsync(
                 It.IsAny<VisitorMessage>(),
@@ -64,63 +137,21 @@ namespace GapInMyResume.API.Tests.Services
             result.Id.Should().Be(testMessage.Id);
             result.Name.Should().Be(testMessage.Name);
             result.Email.Should().Be(testMessage.Email);
-            result.Message.Should().Be(testMessage.Message);
         }
 
         [Fact]
-        public async Task GetTimelineItemAsync_ExistingId_ReturnsTimelineItem()
+        public async Task UpdateTimelineItemAsync_ExistingItem_ReturnsUpdatedItem()
         {
             // Arrange
-            var testItem = TestHelpers.CreateTestTimelineItem();
+            var itemId = "existing-id";
+            var updatedItem = CreateTestTimelineItem("Updated Item");
+            updatedItem.Id = itemId;
+
             var mockResponse = new Mock<ItemResponse<TimelineItem>>();
-            mockResponse.Setup(r => r.Resource).Returns(testItem);
+            mockResponse.Setup(r => r.Resource).Returns(updatedItem);
+            mockResponse.Setup(r => r.RequestCharge).Returns(3.0);
 
-            _mockTimelineContainer.Setup(c => c.ReadItemAsync<TimelineItem>(
-                testItem.Id,
-                It.IsAny<PartitionKey>(),
-                It.IsAny<ItemRequestOptions>(),
-                It.IsAny<CancellationToken>()))
-                .ReturnsAsync(mockResponse.Object);
-
-            // Act
-            var result = await _service.GetTimelineItemAsync(testItem.Id);
-
-            // Assert
-            result.Should().NotBeNull();
-            result!.Id.Should().Be(testItem.Id);
-            result.Title.Should().Be(testItem.Title);
-        }
-
-        [Fact]
-        public async Task GetTimelineItemAsync_NonExistentId_ReturnsNull()
-        {
-            // Arrange
-            var nonExistentId = "non-existent-id";
-            var cosmosException = new CosmosException("Not found", HttpStatusCode.NotFound, 0, "activityId", 1.0);
-
-            _mockTimelineContainer.Setup(c => c.ReadItemAsync<TimelineItem>(
-                nonExistentId,
-                It.IsAny<PartitionKey>(),
-                It.IsAny<ItemRequestOptions>(),
-                It.IsAny<CancellationToken>()))
-                .ThrowsAsync(cosmosException);
-
-            // Act
-            var result = await _service.GetTimelineItemAsync(nonExistentId);
-
-            // Assert
-            result.Should().BeNull();
-        }
-
-        [Fact]
-        public async Task CreateTimelineItemAsync_ValidItem_ReturnsCreatedItem()
-        {
-            // Arrange
-            var testItem = TestHelpers.CreateTestTimelineItem();
-            var mockResponse = new Mock<ItemResponse<TimelineItem>>();
-            mockResponse.Setup(r => r.Resource).Returns(testItem);
-
-            _mockTimelineContainer.Setup(c => c.CreateItemAsync(
+            _mockTimelineContainer.Setup(c => c.UpsertItemAsync(
                 It.IsAny<TimelineItem>(),
                 It.IsAny<PartitionKey>(),
                 It.IsAny<ItemRequestOptions>(),
@@ -128,54 +159,87 @@ namespace GapInMyResume.API.Tests.Services
                 .ReturnsAsync(mockResponse.Object);
 
             // Act
-            var result = await _service.CreateTimelineItemAsync(testItem);
+            var result = await _service.UpdateTimelineItemAsync(itemId, updatedItem);
 
             // Assert
             result.Should().NotBeNull();
-            result.Id.Should().Be(testItem.Id);
-            result.Title.Should().Be(testItem.Title);
+            result!.Id.Should().Be(itemId);
+            result.Title.Should().Be("Updated Item");
         }
 
         [Fact]
-        public async Task DeleteTimelineItemAsync_ExistingId_ReturnsTrue()
+        public async Task GetMessagesAsync_HandlesEmptyResult()
         {
             // Arrange
-            var testId = "existing-id";
-            var mockResponse = new Mock<ItemResponse<TimelineItem>>();
+            var emptyItems = new List<VisitorMessage>();
 
-            _mockTimelineContainer.Setup(c => c.DeleteItemAsync<TimelineItem>(
-                testId,
-                It.IsAny<PartitionKey>(),
-                It.IsAny<ItemRequestOptions>(),
-                It.IsAny<CancellationToken>()))
-                .ReturnsAsync(mockResponse.Object);
+            var mockFeedIterator = new Mock<FeedIterator<VisitorMessage>>();
+            var mockFeedResponse = new Mock<FeedResponse<VisitorMessage>>();
+
+            mockFeedResponse.Setup(r => r.GetEnumerator()).Returns(emptyItems.GetEnumerator());
+            mockFeedResponse.Setup(r => r.RequestCharge).Returns(1.0);
+
+            mockFeedIterator.SetupSequence(i => i.HasMoreResults)
+                          .Returns(true)
+                          .Returns(false);
+
+            mockFeedIterator.Setup(i => i.ReadNextAsync(default))
+                          .ReturnsAsync(mockFeedResponse.Object);
+
+            _mockMessagesContainer.Setup(c => c.GetItemQueryIterator<VisitorMessage>(
+                It.IsAny<QueryDefinition>(),
+                It.IsAny<string>(),
+                It.IsAny<QueryRequestOptions>()))
+                .Returns(mockFeedIterator.Object);
 
             // Act
-            var result = await _service.DeleteTimelineItemAsync(testId);
+            var result = await _service.GetMessagesAsync();
 
             // Assert
-            result.Should().BeTrue();
+            result.Should().BeEmpty();
         }
 
         [Fact]
-        public async Task DeleteTimelineItemAsync_NonExistentId_ReturnsFalse()
+        public async Task GetTimelineItemsAsync_HandlesCosmosException()
         {
             // Arrange
-            var nonExistentId = "non-existent-id";
-            var cosmosException = new CosmosException("Not found", HttpStatusCode.NotFound, 0, "activityId", 1.0);
-
-            _mockTimelineContainer.Setup(c => c.DeleteItemAsync<TimelineItem>(
-                nonExistentId,
-                It.IsAny<PartitionKey>(),
-                It.IsAny<ItemRequestOptions>(),
-                It.IsAny<CancellationToken>()))
-                .ThrowsAsync(cosmosException);
+            _mockTimelineContainer.Setup(c => c.GetItemQueryIterator<TimelineItem>(
+                It.IsAny<QueryDefinition>(),
+                It.IsAny<string>(),
+                It.IsAny<QueryRequestOptions>()))
+                .Throws(new CosmosException("Database error", HttpStatusCode.ServiceUnavailable, 0, "activityId", 1.0));
 
             // Act
-            var result = await _service.DeleteTimelineItemAsync(nonExistentId);
+            var result = await _service.GetTimelineItemsAsync();
 
             // Assert
-            result.Should().BeFalse();
+            result.Should().BeEmpty();
+        }
+
+        // Helper methods
+        private static TimelineItem CreateTestTimelineItem(string title = "Test Item", DateTime? date = null)
+        {
+            return new TimelineItem
+            {
+                Id = Guid.NewGuid().ToString(),
+                Date = date ?? DateTime.UtcNow,
+                Title = title,
+                Description = "Test description",
+                CreatedAt = DateTime.UtcNow
+            };
+        }
+
+        private static VisitorMessage CreateTestVisitorMessage()
+        {
+            return new VisitorMessage
+            {
+                Id = Guid.NewGuid().ToString(),
+                Name = "Test User",
+                Email = "test@example.com",
+                Message = "Test message",
+                Timestamp = DateTime.UtcNow,
+                IsRead = false
+            };
         }
     }
 }

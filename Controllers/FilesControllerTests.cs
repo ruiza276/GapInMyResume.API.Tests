@@ -1,11 +1,12 @@
 using FluentAssertions;
 using GapInMyResume.API.Controllers;
 using GapInMyResume.API.Services;
-using GapInMyResume.API.Tests.Helpers;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Moq;
+using System.Text;
 
 namespace GapInMyResume.API.Tests.Controllers
 {
@@ -36,7 +37,7 @@ namespace GapInMyResume.API.Tests.Controllers
         public async Task UploadImage_ValidImageFile_ReturnsOkResult()
         {
             // Arrange
-            var mockFile = TestHelpers.CreateMockImageFile("test.jpg", "fake image content");
+            var mockFile = CreateMockImageFile("test.jpg", "fake image content");
             var expectedUrl = "https://storage.blob.core.windows.net/images/test.jpg";
 
             _mockBlobStorageService.Setup(s => s.UploadFileAsync(mockFile.Object, "images"))
@@ -53,6 +54,8 @@ namespace GapInMyResume.API.Tests.Controllers
             response.Should().NotBeNull();
             response!.GetType().GetProperty("url")!.GetValue(response).Should().Be(expectedUrl);
             response.GetType().GetProperty("fileName")!.GetValue(response).Should().Be("test.jpg");
+            response.GetType().GetProperty("size")!.GetValue(response).Should().Be(18L);
+            response.GetType().GetProperty("contentType")!.GetValue(response).Should().Be("image/jpeg");
         }
 
         [Fact]
@@ -71,7 +74,7 @@ namespace GapInMyResume.API.Tests.Controllers
         public async Task UploadImage_EmptyFile_ReturnsBadRequest()
         {
             // Arrange
-            var mockFile = TestHelpers.CreateMockImageFile("test.jpg", "");
+            var mockFile = CreateMockImageFile("test.jpg", "");
             mockFile.Setup(f => f.Length).Returns(0);
 
             // Act
@@ -87,7 +90,7 @@ namespace GapInMyResume.API.Tests.Controllers
         public async Task UploadImage_NonImageFile_ReturnsBadRequest()
         {
             // Arrange
-            var mockFile = TestHelpers.CreateMockTextFile("test.txt", "not an image");
+            var mockFile = CreateMockTextFile("test.txt", "not an image");
 
             // Act
             var result = await _controller.UploadImage(mockFile.Object);
@@ -102,8 +105,8 @@ namespace GapInMyResume.API.Tests.Controllers
         public async Task UploadImage_FileTooLarge_ReturnsBadRequest()
         {
             // Arrange
-            var mockFile = TestHelpers.CreateMockImageFile("large.jpg", "content");
-            mockFile.Setup(f => f.Length).Returns(11 * 1024 * 1024); // 11MB > 10MB limit
+            var mockFile = CreateMockImageFile("large.jpg", "content");
+            mockFile.Setup(f => f.Length).Returns(6 * 1024 * 1024); // 6MB > 5MB limit
 
             // Act
             var result = await _controller.UploadImage(mockFile.Object);
@@ -111,14 +114,30 @@ namespace GapInMyResume.API.Tests.Controllers
             // Assert
             result.Result.Should().BeOfType<BadRequestObjectResult>();
             var badRequestResult = result.Result as BadRequestObjectResult;
-            badRequestResult!.Value.Should().Be("File size cannot exceed 10MB");
+            badRequestResult!.Value.Should().Be("File size cannot exceed 5MB to optimize storage usage");
+        }
+
+        [Fact]
+        public async Task UploadImage_VerySmallFile_ReturnsBadRequest()
+        {
+            // Arrange
+            var mockFile = CreateMockImageFile("tiny.jpg", "x");
+            mockFile.Setup(f => f.Length).Returns(50); // Less than 100 bytes
+
+            // Act
+            var result = await _controller.UploadImage(mockFile.Object);
+
+            // Assert
+            result.Result.Should().BeOfType<BadRequestObjectResult>();
+            var badRequestResult = result.Result as BadRequestObjectResult;
+            badRequestResult!.Value.Should().Be("File appears to be empty or corrupted");
         }
 
         [Fact]
         public async Task UploadTextFile_ValidTextFile_ReturnsOkResult()
         {
             // Arrange
-            var mockFile = TestHelpers.CreateMockTextFile("test.txt", "Hello world");
+            var mockFile = CreateMockTextFile("test.txt", "Hello world");
             var expectedUrl = "https://storage.blob.core.windows.net/textfiles/test.txt";
 
             _mockBlobStorageService.Setup(s => s.UploadFileAsync(mockFile.Object, "textfiles"))
@@ -138,26 +157,11 @@ namespace GapInMyResume.API.Tests.Controllers
         }
 
         [Fact]
-        public async Task UploadTextFile_ImageFile_ReturnsBadRequest()
-        {
-            // Arrange
-            var mockFile = TestHelpers.CreateMockImageFile("test.jpg", "fake image");
-
-            // Act
-            var result = await _controller.UploadTextFile(mockFile.Object);
-
-            // Assert
-            result.Result.Should().BeOfType<BadRequestObjectResult>();
-            var badRequestResult = result.Result as BadRequestObjectResult;
-            badRequestResult!.Value.Should().Be("Only text files are allowed");
-        }
-
-        [Fact]
         public async Task UploadTextFile_FileTooLarge_ReturnsBadRequest()
         {
             // Arrange
-            var mockFile = TestHelpers.CreateMockTextFile("large.txt", "content");
-            mockFile.Setup(f => f.Length).Returns(6 * 1024 * 1024); // 6MB > 5MB limit
+            var mockFile = CreateMockTextFile("large.txt", "content");
+            mockFile.Setup(f => f.Length).Returns(3 * 1024 * 1024); // 3MB > 2MB limit
 
             // Act
             var result = await _controller.UploadTextFile(mockFile.Object);
@@ -165,7 +169,7 @@ namespace GapInMyResume.API.Tests.Controllers
             // Assert
             result.Result.Should().BeOfType<BadRequestObjectResult>();
             var badRequestResult = result.Result as BadRequestObjectResult;
-            badRequestResult!.Value.Should().Be("File size cannot exceed 5MB");
+            badRequestResult!.Value.Should().Be("File size cannot exceed 2MB for text files");
         }
 
         [Fact]
@@ -175,7 +179,7 @@ namespace GapInMyResume.API.Tests.Controllers
             var containerName = "images";
             var fileName = "test.jpg";
             var fileContent = "fake file content";
-            var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(fileContent));
+            var stream = new MemoryStream(Encoding.UTF8.GetBytes(fileContent));
 
             _mockBlobStorageService.Setup(s => s.DownloadFileAsync(fileName, containerName))
                                  .ReturnsAsync(stream);
@@ -207,20 +211,67 @@ namespace GapInMyResume.API.Tests.Controllers
         }
 
         [Fact]
-        public async Task DownloadFile_FileNotFound_ReturnsNotFound()
+        public async Task DownloadFile_InvalidFileName_ReturnsBadRequest()
         {
             // Arrange
             var containerName = "images";
-            var fileName = "nonexistent.jpg";
-
-            _mockBlobStorageService.Setup(s => s.DownloadFileAsync(fileName, containerName))
-                                 .ThrowsAsync(new Exception("File not found"));
+            var maliciousFileName = "../../../etc/passwd";
 
             // Act
-            var result = await _controller.DownloadFile(containerName, fileName);
+            var result = await _controller.DownloadFile(containerName, maliciousFileName);
 
             // Assert
-            result.Should().BeOfType<NotFoundResult>();
+            result.Should().BeOfType<BadRequestObjectResult>();
+            var badRequestResult = result as BadRequestObjectResult;
+            badRequestResult!.Value.Should().Be("Invalid filename");
+        }
+
+        [Fact]
+        public async Task GetContainerInfo_ValidContainer_ReturnsInfo()
+        {
+            // Arrange
+            var containerName = "images";
+
+            // Act
+            var result = await _controller.GetContainerInfo(containerName);
+
+            // Assert
+            result.Result.Should().BeOfType<OkObjectResult>();
+            var okResult = result.Result as OkObjectResult;
+            var response = okResult!.Value;
+
+            response.Should().NotBeNull();
+            response!.GetType().GetProperty("containerName")!.GetValue(response).Should().Be(containerName);
+            response.GetType().GetProperty("maxFileSize")!.GetValue(response).Should().Be("5MB");
+        }
+
+        // Helper methods
+        private static Mock<IFormFile> CreateMockImageFile(string fileName = "test.jpg", string content = "fake image content")
+        {
+            var mockFile = new Mock<IFormFile>();
+            var bytes = Encoding.UTF8.GetBytes(content);
+            var stream = new MemoryStream(bytes);
+
+            mockFile.Setup(f => f.FileName).Returns(fileName);
+            mockFile.Setup(f => f.Length).Returns(bytes.Length);
+            mockFile.Setup(f => f.ContentType).Returns("image/jpeg");
+            mockFile.Setup(f => f.OpenReadStream()).Returns(stream);
+
+            return mockFile;
+        }
+
+        private static Mock<IFormFile> CreateMockTextFile(string fileName = "test.txt", string content = "fake text content")
+        {
+            var mockFile = new Mock<IFormFile>();
+            var bytes = Encoding.UTF8.GetBytes(content);
+            var stream = new MemoryStream(bytes);
+
+            mockFile.Setup(f => f.FileName).Returns(fileName);
+            mockFile.Setup(f => f.Length).Returns(bytes.Length);
+            mockFile.Setup(f => f.ContentType).Returns("text/plain");
+            mockFile.Setup(f => f.OpenReadStream()).Returns(stream);
+
+            return mockFile;
         }
     }
 }

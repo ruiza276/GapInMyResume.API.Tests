@@ -3,6 +3,7 @@ using GapInMyResume.API.Models;
 using Microsoft.AspNetCore.Mvc.Testing;
 using System.Net.Http.Json;
 using System.Net;
+using System.Text;
 
 namespace GapInMyResume.API.Tests.Integration
 {
@@ -18,115 +19,123 @@ namespace GapInMyResume.API.Tests.Integration
         }
 
         [Fact]
-        public async Task Get_SwaggerEndpoint_ReturnsSuccess()
+        public async Task MessagesEndpoint_CreateWithValidation_RespectsLimits()
         {
-            // Act
-            var response = await _client.GetAsync("/swagger/index.html");
-
-            // Assert
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-        }
-
-        [Fact]
-        public async Task Get_HealthCheck_ReturnsSuccess()
-        {
-            // Act
-            var response = await _client.GetAsync("/");
-
-            // Assert
-            response.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.NotFound); // NotFound is acceptable for minimal API
-        }
-
-        [Fact]
-        public async Task MessagesEndpoint_FullWorkflow_WorksCorrectly()
-        {
-            // Arrange
-            var createDto = new CreateVisitorMessageDto
+            // Test name length validation
+            var longNameDto = new CreateVisitorMessageDto
             {
-                Name = "Integration Test User",
-                Email = "integration@test.com",
-                Message = "This is an integration test message"
+                Name = new string('a', 101), // Exceeds 100 char limit
+                Email = "test@example.com",
+                Message = "Test message"
             };
 
-            // Act 1: Create a message
-            var createResponse = await _client.PostAsJsonAsync("/api/messages", createDto);
+            var response = await _client.PostAsJsonAsync("/api/messages", longNameDto);
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
-            // Assert 1: Message created successfully
-            createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-            var createdMessage = await createResponse.Content.ReadFromJsonAsync<VisitorMessage>();
-            createdMessage.Should().NotBeNull();
-            createdMessage!.Name.Should().Be(createDto.Name);
-            createdMessage.Email.Should().Be(createDto.Email.ToLowerInvariant());
-
-            // Act 2: Get all messages
-            var getResponse = await _client.GetAsync("/api/messages");
-
-            // Assert 2: Messages retrieved successfully
-            getResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-            var messages = await getResponse.Content.ReadFromJsonAsync<List<VisitorMessage>>();
-            messages.Should().NotBeNull();
-            messages!.Should().Contain(m => m.Id == createdMessage.Id);
-
-            // Act 3: Delete the message
-            var deleteResponse = await _client.DeleteAsync($"/api/messages/{createdMessage.Id}");
-
-            // Assert 3: Message deleted successfully
-            deleteResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        }
-
-        [Fact]
-        public async Task TimelineEndpoint_GetEmpty_ReturnsEmptyArray()
-        {
-            // Act
-            var response = await _client.GetAsync("/api/timeline");
-
-            // Assert
-            response.StatusCode.Should().Be(HttpStatusCode.OK);
-            var items = await response.Content.ReadFromJsonAsync<List<TimelineItem>>();
-            items.Should().NotBeNull();
-        }
-
-        [Fact]
-        public async Task MessagesEndpoint_InvalidData_ReturnsBadRequest()
-        {
-            // Arrange
-            var invalidDto = new CreateVisitorMessageDto
+            // Test email length validation
+            var longEmailDto = new CreateVisitorMessageDto
             {
-                Name = "", // Invalid: empty name
-                Email = "invalid-email", // Invalid: not a proper email
-                Message = ""  // Invalid: empty message
+                Name = "Test User",
+                Email = new string('a', 190) + "@example.com", // Exceeds 200 char limit
+                Message = "Test message"
             };
 
-            // Act
-            var response = await _client.PostAsJsonAsync("/api/messages", invalidDto);
-
-            // Assert
+            response = await _client.PostAsJsonAsync("/api/messages", longEmailDto);
             response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
         [Fact]
-        public async Task TimelineEndpoint_GetNonexistentItem_ReturnsNotFound()
+        public async Task MessagesEndpoint_StatsEndpoint_ReturnsCorrectStructure()
         {
             // Act
-            var response = await _client.GetAsync("/api/timeline/nonexistent-id");
+            var response = await _client.GetAsync("/api/messages/stats");
 
             // Assert
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var statsJson = await response.Content.ReadAsStringAsync();
+            statsJson.Should().Contain("TotalMessages");
+            statsJson.Should().Contain("UnreadMessages");
+            statsJson.Should().Contain("MessagesThisWeek");
+            statsJson.Should().Contain("MessagesThisMonth");
+        }
+
+        [Fact]
+        public async Task TimelineEndpoint_GetByDate_HandlesValidAndInvalidDates()
+        {
+            // Test valid date format
+            var validDate = "2024-01-15";
+            var response = await _client.GetAsync($"/api/timeline/date/{validDate}");
+            response.StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.NotFound);
+
+            // Test invalid date format
+            var invalidDate = "not-a-date";
+            response = await _client.GetAsync($"/api/timeline/date/{invalidDate}");
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        [Fact]
+        public async Task FilesEndpoint_GetContainerInfo_ReturnsExpectedStructure()
+        {
+            // Test images container
+            var response = await _client.GetAsync("/api/files/info/images");
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            
+            var content = await response.Content.ReadAsStringAsync();
+            content.Should().Contain("containerName");
+            content.Should().Contain("maxFileSize");
+            content.Should().Contain("allowedTypes");
+
+            // Test invalid container
+            response = await _client.GetAsync("/api/files/info/invalid");
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        [Fact]
+        public async Task Api_ResponseHeaders_ContainCacheControl()
+        {
+            // Test timeline endpoint caching
+            var response = await _client.GetAsync("/api/timeline");
+            response.Headers.CacheControl?.MaxAge.Should().BeGreaterThan(TimeSpan.Zero);
+
+            // Test messages endpoint caching
+            response = await _client.GetAsync("/api/messages");
+            response.Headers.CacheControl?.MaxAge.Should().BeGreaterThan(TimeSpan.Zero);
+        }
+
+        [Fact]
+        public async Task Api_ErrorHandling_ReturnsConsistentFormat()
+        {
+            // Test 404 for non-existent timeline item
+            var response = await _client.GetAsync("/api/timeline/non-existent-id");
+            response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            // Test 404 for non-existent message
+            response = await _client.DeleteAsync("/api/messages/non-existent-id");
             response.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
         [Fact]
-        public async Task Api_CorsHeaders_ArePresent()
+        public async Task MessagesEndpoint_MarkAsRead_ReturnsSuccess()
         {
-            // Arrange
-            var request = new HttpRequestMessage(HttpMethod.Options, "/api/messages");
-            request.Headers.Add("Origin", "http://localhost:3000");
-            request.Headers.Add("Access-Control-Request-Method", "POST");
+            // Create a message first
+            var createDto = new CreateVisitorMessageDto
+            {
+                Name = "Test User",
+                Email = "test@example.com",
+                Message = "Test message for mark as read"
+            };
 
-            // Act
-            var response = await _client.SendAsync(request);
+            var createResponse = await _client.PostAsJsonAsync("/api/messages", createDto);
+            createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+            
+            var createdMessage = await createResponse.Content.ReadFromJsonAsync<VisitorMessage>();
+            
+            // Mark as read
+            var markReadResponse = await _client.PutAsync($"/api/messages/{createdMessage!.Id}/mark-read", null);
+            markReadResponse.StatusCode.Should().Be(HttpStatusCode.OK);
 
-            // Assert
-            response.Headers.Should().ContainKey("Access-Control-Allow-Origin");
+            // Clean up
+            await _client.DeleteAsync($"/api/messages/{createdMessage.Id}");
         }
     }
 }

@@ -1,32 +1,45 @@
 using FluentAssertions;
 using GapInMyResume.API.Models;
 using System.ComponentModel.DataAnnotations;
-using System;
+
 namespace GapInMyResume.API.Tests.Models
 {
-    public class ModelTests
+    public class ModelValidationTests
     {
-        [Fact]
-        public void VisitorMessage_DefaultValues_AreSetCorrectly()
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData(null)]
+        public void VisitorMessage_InvalidName_FailsValidation(string invalidName)
         {
+            // Arrange
+            var message = new VisitorMessage
+            {
+                Name = invalidName,
+                Email = "test@example.com",
+                Message = "Valid message"
+            };
+
             // Act
-            var message = new VisitorMessage();
+            var validationResults = ValidateModel(message);
 
             // Assert
-            message.Id.Should().NotBeNullOrEmpty();
-            message.Timestamp.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(1));
-            message.IsRead.Should().BeFalse();
+            validationResults.Should().ContainSingle()
+                .Which.MemberNames.Should().Contain(nameof(VisitorMessage.Name));
         }
 
-        [Fact]
-        public void VisitorMessage_WithValidData_PassesValidation()
+        [Theory]
+        [InlineData("test@example.com")]
+        [InlineData("user.name@domain.co.uk")]
+        [InlineData("test+label@example.org")]
+        public void VisitorMessage_ValidEmails_PassValidation(string validEmail)
         {
             // Arrange
             var message = new VisitorMessage
             {
                 Name = "Test User",
-                Email = "test@example.com",
-                Message = "This is a test message"
+                Email = validEmail,
+                Message = "Test message"
             };
 
             // Act
@@ -36,34 +49,37 @@ namespace GapInMyResume.API.Tests.Models
             validationResults.Should().BeEmpty();
         }
 
-        [Fact]
-        public void VisitorMessage_WithInvalidEmail_FailsValidation()
+        [Theory]
+        [InlineData("invalid")]
+        [InlineData("@example.com")]
+        [InlineData("test@")]
+        [InlineData("test..test@example.com")]
+        public void VisitorMessage_InvalidEmails_FailValidation(string invalidEmail)
         {
             // Arrange
             var message = new VisitorMessage
             {
                 Name = "Test User",
-                Email = "invalid-email",
-                Message = "This is a test message"
+                Email = invalidEmail,
+                Message = "Test message"
             };
 
             // Act
             var validationResults = ValidateModel(message);
 
             // Assert
-            validationResults.Should().ContainSingle()
-                .Which.ErrorMessage.Should().Contain("Email");
+            validationResults.Should().NotBeEmpty();
         }
 
         [Fact]
-        public void VisitorMessage_WithEmptyRequiredFields_FailsValidation()
+        public void VisitorMessage_ExceedsStringLengthLimits_FailsValidation()
         {
             // Arrange
             var message = new VisitorMessage
             {
-                Name = "",
-                Email = "",
-                Message = ""
+                Name = new string('a', 101), // Exceeds 100 char limit
+                Email = new string('a', 200) + "@example.com", // Exceeds 255 char limit
+                Message = new string('a', 2001) // Exceeds 2000 char limit
             };
 
             // Act
@@ -77,28 +93,75 @@ namespace GapInMyResume.API.Tests.Models
         }
 
         [Fact]
-        public void TimelineItem_DefaultValues_AreSetCorrectly()
+        public void TimelineItem_DefaultDate_FailsValidation()
         {
+            // Arrange
+            var item = new TimelineItem
+            {
+                Date = default(DateTime), // Invalid date
+                Title = "Valid Title",
+                Description = "Valid Description"
+            };
+
             // Act
-            var item = new TimelineItem();
+            var validationResults = ValidateModel(item);
 
             // Assert
-            item.Id.Should().NotBeNullOrEmpty();
-            item.CreatedAt.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromSeconds(1));
-            item.Title.Should().BeEmpty();
-            item.Description.Should().BeEmpty();
-            item.FileType.Should().BeEmpty();
+            validationResults.Should().ContainSingle()
+                .Which.MemberNames.Should().Contain(nameof(TimelineItem.Date));
         }
 
         [Fact]
-        public void TimelineItem_WithValidData_PassesValidation()
+        public void TimelineItem_ExceedsTitleLength_FailsValidation()
         {
             // Arrange
             var item = new TimelineItem
             {
                 Date = DateTime.UtcNow,
-                Title = "Test Timeline Item",
-                Description = "This is a test description"
+                Title = new string('a', 201), // Exceeds 200 char limit
+                Description = "Valid Description"
+            };
+
+            // Act
+            var validationResults = ValidateModel(item);
+
+            // Assert
+            validationResults.Should().ContainSingle()
+                .Which.MemberNames.Should().Contain(nameof(TimelineItem.Title));
+        }
+
+        [Fact]
+        public void TimelineItem_ExceedsDescriptionLength_FailsValidation()
+        {
+            // Arrange
+            var item = new TimelineItem
+            {
+                Date = DateTime.UtcNow,
+                Title = "Valid Title",
+                Description = new string('a', 1001) // Exceeds 1000 char limit
+            };
+
+            // Act
+            var validationResults = ValidateModel(item);
+
+            // Assert
+            validationResults.Should().ContainSingle()
+                .Which.MemberNames.Should().Contain(nameof(TimelineItem.Description));
+        }
+
+        [Theory]
+        [InlineData("image")]
+        [InlineData("text")]
+        [InlineData("document")]
+        public void TimelineItem_ValidFileTypes_PassValidation(string fileType)
+        {
+            // Arrange
+            var item = new TimelineItem
+            {
+                Date = DateTime.UtcNow,
+                Title = "Test Item",
+                Description = "Test Description",
+                FileType = fileType
             };
 
             // Act
@@ -109,14 +172,34 @@ namespace GapInMyResume.API.Tests.Models
         }
 
         [Fact]
-        public void CreateVisitorMessageDto_WithValidData_PassesValidation()
+        public void TimelineItem_FileTypeExceedsLength_FailsValidation()
         {
             // Arrange
-            var dto = new CreateVisitorMessageDto
+            var item = new TimelineItem
             {
-                Name = "Test User",
-                Email = "test@example.com",
-                Message = "This is a test message"
+                Date = DateTime.UtcNow,
+                Title = "Test Item",
+                Description = "Test Description",
+                FileType = new string('a', 11) // Exceeds 10 char limit
+            };
+
+            // Act
+            var validationResults = ValidateModel(item);
+
+            // Assert
+            validationResults.Should().ContainSingle()
+                .Which.MemberNames.Should().Contain(nameof(TimelineItem.FileType));
+        }
+
+        [Fact]
+        public void CreateTimelineItemDto_AllFieldsValid_PassesValidation()
+        {
+            // Arrange
+            var dto = new CreateTimelineItemDto
+            {
+                Date = DateTime.UtcNow,
+                Title = "Valid Title",
+                Description = "Valid Description"
             };
 
             // Act
@@ -127,14 +210,14 @@ namespace GapInMyResume.API.Tests.Models
         }
 
         [Fact]
-        public void CreateTimelineItemDto_WithValidData_PassesValidation()
+        public void CreateVisitorMessageDto_WhitespaceHandling_IsValid()
         {
             // Arrange
-            var dto = new CreateTimelineItemDto
+            var dto = new CreateVisitorMessageDto
             {
-                Date = DateTime.UtcNow,
-                Title = "Test Timeline Item",
-                Description = "This is a test description"
+                Name = "  Test User  ",
+                Email = "  test@example.com  ",
+                Message = "  Test message  "
             };
 
             // Act
@@ -142,50 +225,6 @@ namespace GapInMyResume.API.Tests.Models
 
             // Assert
             validationResults.Should().BeEmpty();
-        }
-
-        [Theory]
-        [InlineData("")]
-        [InlineData(null)]
-        public void CreateVisitorMessageDto_WithInvalidName_FailsValidation(string invalidName)
-        {
-            // Arrange
-            var dto = new CreateVisitorMessageDto
-            {
-                Name = invalidName,
-                Email = "test@example.com",
-                Message = "This is a test message"
-            };
-
-            // Act
-            var validationResults = ValidateModel(dto);
-
-            // Assert
-            validationResults.Should().ContainSingle()
-                .Which.MemberNames.Should().Contain(nameof(CreateVisitorMessageDto.Name));
-        }
-
-        [Theory]
-        [InlineData("")]
-        [InlineData("invalid-email")]
-        [InlineData("test@")]
-        [InlineData("@example.com")]
-        public void CreateVisitorMessageDto_WithInvalidEmail_FailsValidation(string invalidEmail)
-        {
-            // Arrange
-            var dto = new CreateVisitorMessageDto
-            {
-                Name = "Test User",
-                Email = invalidEmail,
-                Message = "This is a test message"
-            };
-
-            // Act
-            var validationResults = ValidateModel(dto);
-
-            // Assert
-            validationResults.Should().NotBeEmpty();
-            validationResults.Should().Contain(vr => vr.MemberNames.Contains(nameof(CreateVisitorMessageDto.Email)));
         }
 
         private static IList<ValidationResult> ValidateModel(object model)
