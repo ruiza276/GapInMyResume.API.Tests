@@ -4,6 +4,7 @@ using GapInMyResume.API.Models;
 using GapInMyResume.API.Services;
 using GapInMyResume.API.Tests.Helpers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -12,14 +13,16 @@ namespace GapInMyResume.API.Tests.Controllers
     public class MessagesControllerTests
     {
         private readonly Mock<ICosmosDbService> _mockCosmosDbService;
+        private readonly Mock<IMemoryCache> _mockMemoryCache;
         private readonly Mock<ILogger<MessagesController>> _mockLogger;
         private readonly MessagesController _controller;
 
         public MessagesControllerTests()
         {
             _mockCosmosDbService = new Mock<ICosmosDbService>();
+            _mockMemoryCache = new Mock<IMemoryCache>();
             _mockLogger = new Mock<ILogger<MessagesController>>();
-            _controller = new MessagesController(_mockCosmosDbService.Object, _mockLogger.Object);
+            _controller = new MessagesController(_mockCosmosDbService.Object, _mockMemoryCache.Object, _mockLogger.Object);
         }
 
         [Fact]

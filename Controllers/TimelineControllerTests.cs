@@ -4,6 +4,7 @@ using GapInMyResume.API.Models;
 using GapInMyResume.API.Services;
 using GapInMyResume.API.Tests.Helpers;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -15,6 +16,7 @@ namespace GapInMyResume.API.Tests.Controllers
         private readonly Mock<ICosmosDbService> _mockCosmosDbService;
         private readonly Mock<IBlobStorageService> _mockBlobStorageService;
         private readonly Mock<IConfiguration> _mockConfiguration;
+        private readonly Mock<IMemoryCache> _mockMemoryCache;
         private readonly Mock<ILogger<TimelineController>> _mockLogger;
         private readonly TimelineController _controller;
 
@@ -23,6 +25,7 @@ namespace GapInMyResume.API.Tests.Controllers
             _mockCosmosDbService = new Mock<ICosmosDbService>();
             _mockBlobStorageService = new Mock<IBlobStorageService>();
             _mockConfiguration = new Mock<IConfiguration>();
+            _mockMemoryCache = new Mock<IMemoryCache>();
             _mockLogger = new Mock<ILogger<TimelineController>>();
 
             // Setup configuration
@@ -33,6 +36,7 @@ namespace GapInMyResume.API.Tests.Controllers
                 _mockCosmosDbService.Object,
                 _mockBlobStorageService.Object,
                 _mockConfiguration.Object,
+                _mockMemoryCache.Object,
                 _mockLogger.Object);
         }
 

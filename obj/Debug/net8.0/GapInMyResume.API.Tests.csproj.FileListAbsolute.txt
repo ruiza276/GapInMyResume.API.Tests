@@ -452,3 +452,4 @@
 /home/alex/_repos/gapinmyresume-dev/GapInMyResume.API.Tests/obj/Debug/net8.0/GapInMyResume.API.Tests.pdb
 /home/alex/_repos/gapinmyresume-dev/GapInMyResume.API.Tests/obj/Debug/net8.0/GapInMyResume.API.Tests.genruntimeconfig.cache
 /home/alex/_repos/gapinmyresume-dev/GapInMyResume.API.Tests/obj/Debug/net8.0/ref/GapInMyResume.API.Tests.dll
+/home/alex/_repos/gapinmyresume-dev/GapInMyResume.API.Tests/obj/Debug/net8.0/GapInMyResume.API.Tests.sourcelink.json
